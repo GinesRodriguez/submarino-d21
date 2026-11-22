@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Tu Submarino d21 v21.14</title>
+<title>Tu Submarino d21 v21.19</title>
 <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Tu%20Submarino%20d21%22%2C%22display%22%3A%22fullscreen%22%2C%22orientation%22%3A%22landscape%22%2C%22background_color%22%3A%22%2307111c%22%2C%22theme_color%22%3A%22%2307111c%22%7D">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%2307111c' width='32' height='32'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Arial Black,Arial' font-size='11' fill='%23FFE600'%3Ed21%3C/text%3E%3C/svg%3E">
 <style>
@@ -86,7 +86,7 @@ noscript p { font-family: Arial, sans-serif; padding: 24px; color: #f4f7fb; }
 // Datos de la v21_01. Las frases que se dibujan no llevan nombres de partido ni de persona.
 // La ficha completa (partido, origen, URL) vive en data/frases.json y en el Excel.
 window.D21 = {
-  version: "v21.14",
+  version: "v21.19",
   date: "21/11/2026",
   // "vallas" es lo que se ve ahora. "banners" los enseña de uno en uno,
   // unos segundos, y los esconde en cuanto hay un avión.
@@ -486,10 +486,10 @@ window.D21 = {
   }
   if (!ctx) return;
 
-  const PACK = window.D21 || { version: "v21.14", date: "21/11/2026", modes: [], tracks: [], criticas: [], problemas: [], esloganes: {} };
-  const GAME_VERSION = PACK.version || "v21.14";
+  const PACK = window.D21 || { version: "v21.19", date: "21/11/2026", modes: [], tracks: [], criticas: [], problemas: [], esloganes: {} };
+  const GAME_VERSION = PACK.version || "v21.19";
   const GAME_DATE = PACK.date || "21/11/2026";
-  const GAME_BUILD = "v21.14";
+  const GAME_BUILD = "v21.19";
   const ASSET_BASE = window.D21_BASE || "";
   const MODES = PACK.modes || [];
   const TRACKS = PACK.tracks || [];
@@ -523,6 +523,7 @@ window.D21 = {
   let exitConfirm = false;
   let exitHint = "";
   let exitPausedFrom = "";
+  let exitKind = "";
   let motionStarted = false;
   let score = 0;
   let lives = 3;
@@ -572,6 +573,10 @@ window.D21 = {
   let musicBuffer = null;
   let pendingBuf = null;
   let source = null;
+  let musicEl = null;
+  let musicNode = null;
+  let preloadEl = null;
+  let musicToken = 0;
   let musicGain = null;
   let sfxGain = null;
   let master = null;
@@ -734,8 +739,9 @@ window.D21 = {
         const pending = audio.resume && audio.resume();
         if (pending && pending.catch) pending.catch(() => {});
       }
-      if (audio.state === "running" && !source && musicBuffer && (mode === "intro" || mode === "play" || mode === "pause")) {
-        try { startBuffer(musicBuffer, currentTrack(), true); } catch (e) {}
+      if (audio.state === "running" && musicEl && musicEl.paused && musicOn && !muted && (mode === "intro" || mode === "play" || mode === "title")) {
+        const pending = musicEl.play();
+        if (pending && pending.catch) pending.catch(() => {});
       }
     });
     return audio;
@@ -905,11 +911,12 @@ window.D21 = {
     perfEpoch = performance.now();
   }
   function readAudioBeat() {
-    if (!audio || musicEpoch == null || audio.state !== "running") return null;
-    const t = audio.currentTime;
+    const streamed = musicEl && !musicEl.paused && Number.isFinite(musicEl.currentTime);
+    if (!streamed && (!audio || musicEpoch == null || audio.state !== "running")) return null;
+    const t = streamed ? musicEl.currentTime : audio.currentTime - (musicEpoch || 0);
     if (!Number.isFinite(t) || !(t > lastAudioClock + 0.0005)) return null;
     lastAudioClock = t;
-    const ab = (t - musicEpoch - (beatOffset || 0)) / BEAT;
+    const ab = (t - (beatOffset || 0)) / BEAT;
     return Number.isFinite(ab) ? ab : null;
   }
   function advanceClock(dt) {
@@ -947,7 +954,7 @@ window.D21 = {
     return Math.max(0, Math.floor(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   }
   function scrollPx() {
-    const t = audio && musicEpoch != null ? audio.currentTime - musicEpoch : performance.now() / 1000;
+    const t = musicEl && Number.isFinite(musicEl.currentTime) ? musicEl.currentTime : (audio && musicEpoch != null ? audio.currentTime - musicEpoch : performance.now() / 1000);
     return t * 28;
   }
   function shipW() {
@@ -965,11 +972,23 @@ window.D21 = {
     const n = Math.max(1, o | 0);
     return Math.min(3.4, 1 + (n - 1) * 0.28);
   }
+  function modeDiff() {
+    if (speedMode === "boomers") return 0.75;
+    if (speedMode === "genx") return 1;
+    if (speedMode === "mill") return 1.25;
+    return 1.55;
+  }
+  function modePoints() {
+    if (speedMode === "boomers") return 1;
+    if (speedMode === "genx") return 1.15;
+    if (speedMode === "mill") return 1.3;
+    return 1.5;
+  }
   function shipSpeedFor(o) {
-    return 62 * speedMul(o) * speedScale();
+    return 62 * speedMul(o) * speedScale() * modeDiff();
   }
   function planeSpeedFor(o) {
-    return 84 * speedMul(o) * speedScale();
+    return 84 * speedMul(o) * speedScale() * modeDiff();
   }
   function bomberDrawScale() {
     return Math.max(0.72, Math.min(1, speedScale()));
@@ -1169,7 +1188,7 @@ window.D21 = {
   }
   function award(x, y, base) {
     const mult = cambioOn() ? 2 : 1;
-    const pts = base * mult;
+    const pts = Math.round(base * mult * modePoints());
     score += pts;
     noteScore();
     popups.push({ x, y, t0: beatNow(), text: "+" + fmt(pts), lime: mult > 1 });
@@ -1257,8 +1276,8 @@ window.D21 = {
       ships,
       bombEvery,
       minesEvery,
-      homeTurn: Math.min(3.3, 1.45 * mul),
-      homeSpeed: Math.min(360, 150 * mul),
+      homeTurn: Math.min(3.3, 1.45 * mul) * modeDiff(),
+      homeSpeed: Math.min(360, 150 * mul) * modeDiff(),
       homeLife: Math.min(9, 6.5 + (n - 1) * 0.35)
     };
   }
@@ -1322,7 +1341,8 @@ window.D21 = {
     const scale = s.clase === "destructor" ? 1.08 : s.clase === "corbeta" ? 0.86 : 1;
     const x = shipX(s) - dir * shipW() * scale * 0.40;
     const y = waterY() - 22;
-    spawnMine(x, s.kind, { y, vx: -dir * 210, vy: -340, spinV: dir * 3.4 });
+    const diff = modeDiff();
+    spawnMine(x, s.kind, { y, vx: -dir * 210 * diff, vy: -340 * diff, spinV: dir * 3.4 });
   }
   function dropMines() {
     if (holdSpawns) return;
@@ -1364,7 +1384,7 @@ window.D21 = {
         const sc = bomberDrawScale();
         const img = p.kind === "purple" ? SPRITES.planeRed : SPRITES.planeBlue;
         const belly = spriteReady(img) ? spriteBox(img, bomberWidth(sc)).dh * 0.22 : 17;
-        spawnMissileAt(x, p.problem, planeY(p) + belly, p.kind, p, { vx, vy: 48 * speedMul(oleadaNow()), spinV: p.dir * 1.6 });
+        spawnMissileAt(x, p.problem, planeY(p) + belly, p.kind, p, { vx, vy: 48 * speedMul(oleadaNow()) * modeDiff(), spinV: p.dir * 1.6 });
       }
     }
   }
@@ -1428,14 +1448,14 @@ window.D21 = {
     for (const s of ships) {
       if (s.dead || s.scripted) continue;
       const want = shipSpeedFor(o);
-      if (want <= s.speed + 0.5) continue;
+      if (Math.abs(want - s.speed) < 0.5) continue;
       s.x0 = shipX(s);
       s.t0 = now;
       s.speed = want;
     }
     for (const p of planes) {
       const want = planeSpeedFor(o);
-      if (want <= p.speed + 0.5) continue;
+      if (Math.abs(want - p.speed) < 0.5) continue;
       p.x0 = planeX(p);
       p.t0 = now;
       p.speed = want;
@@ -1451,7 +1471,7 @@ window.D21 = {
     if (isDown) {
       const plan = wavePlan(oleada);
       if (ships.filter((s) => !s.dead).length < plan.ships) trySpawnShip(beatIndex % 2 ? "red" : "blue");
-      if (planes.length < plan.planeCap) trySpawnPlane(planes.length % 2 === 0 ? "green" : "purple");
+      if (planes.length < plan.planeCap) trySpawnPlane(beatIndex % 2 ? "purple" : "green");
       retuneSpeeds(oleada);
       if (beatIndex >= INTRO_BEATS + 4 && beatIndex % plan.minesEvery === 0) dropMines();
       if (plan.bombs > 0 && beatIndex % plan.bombEvery === 0) dropMissiles(1);
@@ -1479,7 +1499,7 @@ window.D21 = {
     s.frozenX = shipX(s);
     s.sinkT = beatNow();
     const mult = cambioOn() ? 2 : 1;
-    score += 750 * mult;
+    score += Math.round(750 * mult * modePoints());
     noteScore();
     problemas += 1;
     solutions.push({
@@ -1501,7 +1521,7 @@ window.D21 = {
     const i = planes.indexOf(p);
     if (i >= 0) planes.splice(i, 1);
     const mult = cambioOn() ? 2 : 1;
-    score += 450 * mult;
+    score += Math.round(450 * mult * modePoints());
     noteScore();
     problemas += 1;
     solutions.push({
@@ -1621,7 +1641,7 @@ window.D21 = {
         premios.splice(i, 1);
         const label = grantExtra();
         const mult = cambioOn() ? 2 : 1;
-        score += 200 * mult;
+        score += Math.round(200 * mult * modePoints());
         noteScore();
         banner = { text: (p.word || "PREMIO") + " · " + label, until: beatNow() + 2.4 };
         sfxPower();
@@ -1690,7 +1710,7 @@ window.D21 = {
   }
   function convertir(x, y, pair, base) {
     const mult = cambioOn() ? 2 : 1;
-    score += (base + 200) * mult;
+    score += Math.round((base + 200) * mult * modePoints());
     noteScore();
     criticas += 1;
     sfxConvert();
@@ -1932,8 +1952,8 @@ window.D21 = {
     if (m.dying) return;
     const surface = waterY();
     if (m.phase !== "water" && m.y < surface) {
-      const pull = 980 * speedMul(oleadaNow());
-      m.vy = Math.min(860, (m.vy || 0) + pull * dt);
+      const pull = 980 * speedMul(oleadaNow()) * modeDiff();
+      m.vy = Math.min(860 * modeDiff(), (m.vy || 0) + pull * dt);
       m.x += (m.vx || 0) * dt;
       m.y += m.vy * dt;
       m.spin = (m.spin || 0) + (m.spinV || 1.4) * dt;
@@ -1990,7 +2010,7 @@ window.D21 = {
       return;
     }
     m.phase = "water";
-    m.vy = 40 * speedMul(oleadaNow());
+    m.vy = 40 * speedMul(oleadaNow()) * modeDiff();
     m.spin = (m.spin || 0) + (m.spinV || 0.6) * 0.35 * dt;
     m.y += m.vy * dt;
     m.x += (m.vx || 0) * 0.15 * dt + Math.sin(performance.now() / 260 + (m.sway || 0)) * 10 * dt;
@@ -2469,13 +2489,86 @@ window.D21 = {
       wall: performance.now() + 2800
     };
   }
+  function streamFile(track) {
+    const file = (track && track.file) || "";
+    if (/\.flac$/i.test(file)) return file.replace(/\.flac$/i, ".mp3");
+    const files = musicCandidates(track);
+    return (files && files[0]) || file;
+  }
+  function ensureMusicEl() {
+    if (musicEl) return musicEl;
+    musicEl = document.createElement("audio");
+    musicEl.preload = "auto";
+    musicEl.loop = true;
+    musicEl.setAttribute("playsinline", "");
+    musicEl.setAttribute("webkit-playsinline", "");
+    musicEl.style.display = "none";
+    document.body.appendChild(musicEl);
+    return musicEl;
+  }
+  function connectMusicEl() {
+    const ctx = ensureAudio();
+    if (!ctx || musicNode || !musicEl) return;
+    ensureGraph();
+    try {
+      musicNode = ctx.createMediaElementSource(musicEl);
+      musicNode.connect(musicGain);
+    } catch (e) {}
+  }
+  function preloadNext(track) {
+    if (!track) return;
+    const list = tracksFor(track.mode);
+    const i = list.findIndex((t) => t.id === track.id);
+    const next = list.length > 1 ? list[(i + 1) % list.length] : null;
+    if (!next || next.id === track.id) return;
+    if (!preloadEl) {
+      preloadEl = document.createElement("audio");
+      preloadEl.preload = "auto";
+      preloadEl.muted = true;
+      preloadEl.volume = 0;
+      preloadEl.setAttribute("playsinline", "");
+      preloadEl.style.display = "none";
+      document.body.appendChild(preloadEl);
+    }
+    const url = new URL(ASSET_BASE + streamFile(next), document.baseURI).href;
+    if (preloadEl.src !== url) {
+      preloadEl.src = url;
+      try { preloadEl.load(); } catch (e) {}
+    }
+  }
   function launchAudio(keepBeat) {
     const track = currentTrack();
+    if (!track) return Promise.resolve(null);
+    const token = ++musicToken;
     applyTempo(track);
-    return loadTrackFile(track).then(() => decodeTrack(track)).then((buf) => {
-      if (!buf) { musicMiss(track); return; }
-      startBuffer(buf, track, !!keepBeat);
-    }).catch(() => musicMiss(track));
+    lastAudioClock = -1;
+    const el = ensureMusicEl();
+    try { unlockAudio(); } catch (e) {}
+    connectMusicEl();
+    const streamedName = streamFile(track);
+    track.fileUsed = streamedName;
+    const url = new URL(ASSET_BASE + streamedName, document.baseURI).href;
+    const carried = keepBeat && clockArmed ? Math.max(0, beatNow()) * BEAT : 0;
+    musicState = "loading";
+    if (el.getAttribute("data-src") !== url) {
+      el.pause();
+      el.src = url;
+      el.setAttribute("data-src", url);
+    }
+    try { if (carried > 0.05) el.currentTime = carried; } catch (e) {}
+    const pending = el.play();
+    const ok = () => {
+      if (token !== musicToken) return;
+      musicEpoch = 0;
+      musicState = "ready";
+      musicFailed = false;
+      musicBuffer = { duration: el.duration || 1 };
+      track.fileUsed = streamFile(track);
+      preloadNext(track);
+    };
+    if (pending && pending.then) pending.then(ok).catch(() => { if (token === musicToken) musicMiss(track); });
+    else ok();
+    return Promise.resolve(null);
   }
   function resetMatch() {
     score = 0;
@@ -2536,33 +2629,14 @@ window.D21 = {
     armClock();
     try { ensureAudio(); } catch (e) {}
     try { unlockAudio(); } catch (e) {}
-    try { startBuffer(null, currentTrack(), false); } catch (e) {}
+    try { launchAudio(false); } catch (e) {}
     try {
       resetMatch();
       yellowFade = 1;
       mode = "intro";
       sfxUi();
     } catch (e) {}
-    const kick = () => {
-      loadTrackFile(currentTrack()).then(() => decodeTrack(currentTrack())).then((buf) => {
-        if (buf && (mode === "intro" || mode === "play" || mode === "pause")) startBuffer(buf, currentTrack(), true);
-      }).catch(() => {
-        musicFailed = true;
-        musicState = "failed";
-      });
-    };
-    try { unlockAudio(); } catch (e) {}
-    try {
-      const pending = audio && audio.resume && audio.resume();
-      const done = () => {
-        kick();
-        if (audio && audio.state !== "running") {
-          toast = { text: "Toca la pantalla para activar el sonido", until: 0, wall: performance.now() + 3200 };
-        }
-      };
-      if (pending && pending.then) pending.then(done).catch(done);
-      else done();
-    } catch (e) { kick(); }
+    try { hideBrowserChrome(); } catch (e) {}
   }
   function showToast(track) {
     if (!track) return;
@@ -2633,6 +2707,7 @@ window.D21 = {
       try { unlockAudio(); } catch (e) {}
       launchAudio(live);
     }
+    if (live) retuneSpeeds(oleadaNow());
   }
   function toggleAuto() {
     autoOn = true;
@@ -2665,15 +2740,18 @@ window.D21 = {
     if (mode === "intro" || mode === "play") {
       pausedMode = mode;
       mode = "pause";
+      if (musicEl && !musicEl.paused) { try { musicEl.pause(); } catch (e) {} }
       if (audio && audio.state === "running") audio.suspend();
       return;
     }
     if (mode === "pause") {
       mode = pausedMode || "play";
       if (audio && audio.state === "suspended") {
-        audio.resume();
+        const pending = audio.resume();
+        if (pending && pending.catch) pending.catch(() => {});
         lastAudioT = audio.currentTime;
       }
+      if (musicEl && musicOn && !muted) { const p = musicEl.play(); if (p && p.catch) p.catch(() => {}); }
     }
   }
   function toggleMute() {
@@ -4346,9 +4424,72 @@ window.D21 = {
     ctx.restore();
     return box;
   }
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const mx = Math.max(r, g, b);
+    const mn = Math.min(r, g, b);
+    const l = (mx + mn) / 2;
+    const d = mx - mn;
+    if (d < 1e-6) return [0, 0, l];
+    const s = l < 0.5 ? d / (mx + mn) : d / (2 - mx - mn);
+    let h = 0;
+    if (mx === r) h = ((g - b) / d) % 6;
+    else if (mx === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+    return [h, s, l];
+  }
+  function hslToRgb(h, s, l) {
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const hp = ((h % 360) + 360) % 360 / 60;
+    const x = c * (1 - Math.abs(hp % 2 - 1));
+    const m = l - c / 2;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    if (hp < 1) { r = c; g = x; }
+    else if (hp < 2) { r = x; g = c; }
+    else if (hp < 3) { g = c; b = x; }
+    else if (hp < 4) { g = x; b = c; }
+    else if (hp < 5) { r = x; b = c; }
+    else { r = c; b = x; }
+    return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+  }
+  function bomberPaint(kind) {
+    const base = SPRITES.planeBlue;
+    if (!spriteReady(base)) return null;
+    const key = kind === "purple" ? "morado" : "verde";
+    const hit = tintCache.get(key);
+    if (hit && hit.srcImg === base) return hit.canvas;
+    const c = document.createElement("canvas");
+    c.width = base.naturalWidth;
+    c.height = base.naturalHeight;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(base, 0, 0);
+    const frame = g.getImageData(0, 0, c.width, c.height);
+    const d = frame.data;
+    const hue = kind === "purple" ? 275 : 132;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i];
+      const gv = d[i + 1];
+      const b = d[i + 2];
+      const a = d[i + 3];
+      if (a < 16 || !(b > r + 28 && b > gv + 12 && b > 55)) continue;
+      const hsl = rgbToHsl(r, gv, b);
+      const rgb = hslToRgb(hue, hsl[1], hsl[2]);
+      d[i] = rgb[0];
+      d[i + 1] = rgb[1];
+      d[i + 2] = rgb[2];
+    }
+    g.putImageData(frame, 0, 0);
+    tintCache.set(key, { canvas: c, srcImg: base });
+    return c;
+  }
   function drawBomber(p, x, y, sc) {
-    const img = p.kind === "purple" ? SPRITES.planeRed : SPRITES.planeBlue;
-    const id = p.kind === "purple" ? "rojo" : "azul";
+    const img = bomberPaint(p.kind);
+    if (!img) return null;
+    const id = p.kind === "purple" ? "morado" : "verde";
     const width = bomberWidth(sc);
     const box = spriteBox(img, width);
     drawnFit[id] = { nw: box.nw, nh: box.nh, dw: box.dw, dh: box.dh, src: box.nw / box.nh, drawn: box.dw / box.dh };
@@ -4381,7 +4522,7 @@ window.D21 = {
       ctx.restore();
     }
     const drop = bomberExtent().halfH;
-    drawHpBar(x, y + drop + 2, p.hp, p.maxHp || 3, p.kind === "purple" ? "#ff5d5d" : "#6aa6ff");
+    drawHpBar(x, y + drop + 2, p.hp, p.maxHp || 3, p.kind === "purple" ? "#b44cff" : "#2fce55");
     if (p.problem && p === labelFocus.plane) drawProblemBanner(x, y + drop + 16, p.problem.mal, dw * 1.3);
     return;
     if (false) {
@@ -6129,43 +6270,64 @@ window.D21 = {
     return { x: 8, y: 8, s };
   }
   function stopMusicHard() {
+    musicToken += 1;
+    if (musicEl) { try { musicEl.pause(); } catch (e) {} }
     if (source) { try { source.stop(); } catch (e) {} source = null; }
     musicEpoch = null;
     try { if (audio && audio.state === "running") audio.suspend(); } catch (e) {}
   }
+  function matchModes() {
+    return mode === "intro" || mode === "play" || mode === "pause" || mode === "dying" || mode === "over";
+  }
   function askExit() {
     if (exitConfirm) return;
-    if (mode === "intro" || mode === "play" || mode === "dying") {
-      exitPausedFrom = mode === "dying" ? "play" : mode;
-      pausedMode = exitPausedFrom;
-      mode = "pause";
-    } else exitPausedFrom = "";
-    stopMusicHard();
-    try { exitFullscreen(); } catch (e) {}
-    exitConfirm = true;
+    const match = matchModes();
+    exitKind = match ? "menu" : "game";
     exitHint = "";
+    if (mode === "intro" || mode === "play" || mode === "dying") {
+      exitPausedFrom = mode;
+      pausedMode = mode === "intro" ? "intro" : "play";
+      mode = "pause";
+      if (musicEl && !musicEl.paused) { try { musicEl.pause(); } catch (e) {} }
+      try { if (audio && audio.state === "running") audio.suspend(); } catch (e) {}
+    } else exitPausedFrom = mode;
+    exitConfirm = true;
   }
   function cancelExit() {
-    exitConfirm = false;
     const back = exitPausedFrom;
+    const kind = exitKind;
+    exitConfirm = false;
     exitPausedFrom = "";
-    if (back === "intro" || back === "play") {
+    exitKind = "";
+    if (kind !== "menu") return;
+    if (back === "intro" || back === "play" || back === "dying") {
       mode = back;
-      if (musicOn && !muted) {
-        try { unlockAudio(); } catch (e) {}
-        try { if (audio && audio.state === "suspended") audio.resume(); } catch (e) {}
-        if (!source) { try { launchAudio(true); } catch (e) {} }
+      if (musicOn && !muted && audio && audio.state === "suspended") {
+        try { audio.resume(); } catch (e) {}
+      }
+      if (musicEl && musicOn && !muted) {
+        const pending = musicEl.play();
+        if (pending && pending.catch) pending.catch(() => {});
       }
     }
   }
   function acceptExit() {
+    const kind = exitKind;
     exitConfirm = false;
     exitPausedFrom = "";
+    exitKind = "";
+    if (kind === "menu") {
+      stopMusicHard();
+      try { goCover(); } catch (e) {}
+      return;
+    }
     stopMusicHard();
+    try { exitFullscreen(); } catch (e) {}
     try { window.close(); } catch (e) {}
-    if (window.closed) return;
-    try { goCover(); } catch (e) {}
-    exitHint = "Cierra la pestaña para salir";
+    setTimeout(() => {
+      if (window.closed) return;
+      exitHint = "Cierra la pestaña para salir";
+    }, 180);
   }
   function drawExitButton() {
     const b = exitMetrics();
@@ -6197,8 +6359,8 @@ window.D21 = {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = "rgba(4,8,14,0.72)";
     ctx.fillRect(0, 0, w, h);
-    const pw = Math.min(440, w - 28);
-    const ph = h < 520 ? 156 : 180;
+    const pw = Math.min(520, w - 28);
+    const ph = h < 520 ? 168 : 188;
     const x = (w - pw) / 2;
     const y = (h - ph) / 2;
     roundRect(x, y, pw, ph, 16);
@@ -6207,7 +6369,8 @@ window.D21 = {
     ctx.lineWidth = 2;
     ctx.strokeStyle = YELLOW;
     ctx.stroke();
-    text("¿Salir del juego?", x + pw / 2, y + (h < 520 ? 42 : 50), h < 520 ? 20 : 24, INK);
+    const question = exitKind === "menu" ? "¿Salir al menú principal?" : "¿Salir del juego?";
+    text(question, x + pw / 2, y + (h < 520 ? 46 : 54), h < 520 ? 18 : 22, INK);
     const gap = 14;
     const bw = Math.min(160, (pw - 36 - gap) / 2);
     const bh = h < 520 ? 48 : 52;
@@ -7468,12 +7631,29 @@ window.D21 = {
       lock();
     } catch (e) { lock(); }
   }
+  function hideBrowserChrome() {
+    try { window.scrollTo(0, 1); } catch (e) {}
+    try { window.scrollTo(0, 0); } catch (e) {}
+  }
   function resize() {
     applyTurn();
     const stage = document.getElementById("stage") || canvas;
     const box = stage.getBoundingClientRect();
     const vv = window.visualViewport;
     const turned = document.documentElement.classList.contains("turned");
+    if (stage && stage.style) {
+      if (!turned && vv) {
+        stage.style.top = (vv.offsetTop || 0) + "px";
+        stage.style.left = (vv.offsetLeft || 0) + "px";
+        stage.style.width = vv.width + "px";
+        stage.style.height = vv.height + "px";
+      } else {
+        stage.style.top = "";
+        stage.style.left = "";
+        stage.style.width = "";
+        stage.style.height = "";
+      }
+    }
     w = Math.max(1, Math.round(turned ? (stage.clientWidth || box.width || window.innerHeight) : ((vv && vv.width) || stage.clientWidth || window.innerWidth)));
     h = Math.max(1, Math.round(turned ? (stage.clientHeight || box.height || window.innerWidth) : ((vv && vv.height) || stage.clientHeight || window.innerHeight)));
     const coarse = window.matchMedia("(pointer: coarse)").matches || Math.min(w, h) < 700;
@@ -7485,17 +7665,24 @@ window.D21 = {
     const maxPx = mobileGfx ? w * h * 1.25 * 1.25 : 1600 * 900;
     if (w * h * d * d > maxPx) d = Math.max(1, Math.sqrt(maxPx / (w * h)));
     dpr = d;
-    skyBake = null;
-    seaBake = null;
-    canvas.style.width = w + "px";
-    canvas.style.height = h + "px";
     canvas.style.touchAction = "none";
-    canvas.width = Math.max(1, Math.round(w * dpr));
-    canvas.height = Math.max(1, Math.round(h * dpr));
+    const styleW = w + "px";
+    const styleH = h + "px";
+    if (canvas.style.width !== styleW) canvas.style.width = styleW;
+    if (canvas.style.height !== styleH) canvas.style.height = styleH;
+    const pxW = Math.max(1, Math.round(w * dpr));
+    const pxH = Math.max(1, Math.round(h * dpr));
+    if (canvas.width !== pxW || canvas.height !== pxH) {
+      skyBake = null;
+      seaBake = null;
+      canvas.width = pxW;
+      canvas.height = pxH;
+    }
     if (lastW && (lastW !== w || lastH !== h)) scaleWorld(w / lastW, h / lastH);
     lastW = w;
     lastH = h;
   }
+  let musicLoopArmed = true;
   let frameSamples = [];
   let lowFx = false;
   function frame(ts) {
@@ -7504,6 +7691,19 @@ window.D21 = {
     const wall = Math.min(0.1, rawDt);
     const clockDt = Math.min(0.5, rawDt);
     lastTs = ts;
+    if (musicEl && musicEl.duration && !musicEl.paused) {
+      const track = currentTrack();
+      const beats = track && track.beats;
+      const ideal = beats ? beats * BEAT : 0;
+      if (ideal > 0.2 && ideal < musicEl.duration + 0.08 && musicEl.currentTime >= ideal) {
+        if (musicLoopArmed) {
+          musicLoopArmed = false;
+          try { musicEl.currentTime = 0; } catch (e) {}
+        }
+      } else if (musicEl.currentTime < Math.max(0.05, ideal - 0.25)) {
+        musicLoopArmed = true;
+      }
+    }
     if (audio && audio.state === "running") {
       const raw = audio.currentTime - lastAudioT;
       if (raw > 0.3 && mode === "play") player.invUntil = Math.max(player.invUntil, beatNow() + 1);
@@ -7576,8 +7776,11 @@ window.D21 = {
   });
   window.addEventListener("keyup", (e) => { downKeys.delete(e.code); });
   window.addEventListener("resize", resize);
-  window.addEventListener("orientationchange", () => setTimeout(resize, 80));
-  if (window.visualViewport) window.visualViewport.addEventListener("resize", resize);
+  window.addEventListener("orientationchange", () => { hideBrowserChrome(); setTimeout(resize, 80); });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", resize);
+    window.visualViewport.addEventListener("scroll", resize);
+  }
   function startFromEvent(e) {
     if (exitConfirm) return;
     if (mode !== "title" && mode !== "over") return;
