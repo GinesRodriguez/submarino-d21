@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Tu Submarino d21 v21.19</title>
+<title>Tu Submarino d21 v22</title>
 <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Tu%20Submarino%20d21%22%2C%22display%22%3A%22fullscreen%22%2C%22orientation%22%3A%22landscape%22%2C%22background_color%22%3A%22%2307111c%22%2C%22theme_color%22%3A%22%2307111c%22%7D">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%2307111c' width='32' height='32'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Arial Black,Arial' font-size='11' fill='%23FFE600'%3Ed21%3C/text%3E%3C/svg%3E">
 <style>
@@ -86,8 +86,8 @@ noscript p { font-family: Arial, sans-serif; padding: 24px; color: #f4f7fb; }
 // Datos de la v21_01. Las frases que se dibujan no llevan nombres de partido ni de persona.
 // La ficha completa (partido, origen, URL) vive en data/frases.json y en el Excel.
 window.D21 = {
-  version: "v21.19",
-  date: "21/11/2026",
+  version: "v22",
+  date: "22/11/2026",
   // "vallas" es lo que se ve ahora. "banners" los enseña de uno en uno,
   // unos segundos, y los esconde en cuanto hay un avión.
   modoAnuncios: "banners",
@@ -486,10 +486,10 @@ window.D21 = {
   }
   if (!ctx) return;
 
-  const PACK = window.D21 || { version: "v21.19", date: "21/11/2026", modes: [], tracks: [], criticas: [], problemas: [], esloganes: {} };
-  const GAME_VERSION = PACK.version || "v21.19";
+  const PACK = window.D21 || { version: "v22", date: "22/11/2026", modes: [], tracks: [], criticas: [], problemas: [], esloganes: {} };
+  const GAME_VERSION = PACK.version || "v22";
   const GAME_DATE = PACK.date || "21/11/2026";
-  const GAME_BUILD = "v21.19";
+  const GAME_BUILD = "v22";
   const ASSET_BASE = window.D21_BASE || "";
   const MODES = PACK.modes || [];
   const TRACKS = PACK.tracks || [];
