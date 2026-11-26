@@ -5397,9 +5397,9 @@ window.D21 = {
       ["posterComo", "llegar", "center", "2026-11-22 14:00"],
       ["posterMapa", "mapa", "right", "2026-11-22 14:00"]
     ] },
-    { fin: "2026-11-27 20:00", items: [
-      ["posterAlcala", "alcala27", "left", "2026-11-27 14:00"],
-      ["posterFin", "fin27", "right", "2026-11-27 20:00"]
+    { fin: "2026-11-27 20:00", big: true, items: [
+      ["posterAlcala", "alcala27", "left", "2026-11-27 14:00", ["VIE 27N · 12:30–14:00", "Alcalá de Henares"]],
+      ["posterFin", "fin27", "right", "2026-11-27 20:00", ["VIE 27N · 18:00–20:00", "Plaza de Olavide"]]
     ] }
   ];
   let posterForce = null;
@@ -5418,13 +5418,15 @@ window.D21 = {
     if (rightCenter - leftCenter < crowdW * 0.9) return Math.max(0, (crowdW - dw) / 2);
     return outside;
   }
-  function measurePoster(img, wy, shrink) {
+  function measurePoster(img, wy, shrink, big) {
     const nw = img.naturalWidth || img.width;
     const nh = img.naturalHeight || img.height;
-    const top = 116;
+    // big: deja hueco arriba para la avioneta y su cartel en escritorio.
+    const top = big && w >= 1000 ? 132 : 116;
     const maxH = Math.max(48, wy - top - 8);
-    const maxW = Math.min(w * 0.34, 280);
-    const scale = Math.min(maxW / nw, maxH / nh) * 0.75 * shrink;
+    // big: carteles del 27N a tamaño completo (sin el 0,75) para que se lean.
+    const maxW = big ? Math.min(w * 0.3, 360) : Math.min(w * 0.34, 280);
+    const scale = Math.min(maxW / nw, maxH / nh) * (big ? 1 : 0.75) * shrink;
     const dw = nw * scale;
     const dh = nh * scale;
     const legRoom = Math.max(0, wy - 8 - dh - top);
@@ -5437,9 +5439,9 @@ window.D21 = {
     const set = POSTER_SETS.find((t) => stamp < t.fin);
     if (!set) { lastPosters = []; return false; }
     const order = set.items.filter((it) => stamp < it[3]);
-    const ready = order.map(([key, id, side]) => {
+    const ready = order.map(([key, id, side, , plate]) => {
       const img = SPRITES[key];
-      return spriteReady(img) ? { key, id, side, img } : null;
+      return spriteReady(img) ? { key, id, side, img, plate } : null;
     }).filter(Boolean);
     if (!ready.length) { lastPosters = []; return false; }
     const lay = columnLayout();
@@ -5453,7 +5455,7 @@ window.D21 = {
     let shrink = 1;
     let placed = [];
     for (let attempt = 0; attempt < 8; attempt++) {
-      placed = ready.map((item) => Object.assign({}, item, measurePoster(item.img, wy, shrink)));
+      placed = ready.map((item) => Object.assign({}, item, measurePoster(item.img, wy, shrink, !!set.big)));
       const left = placed.find((p) => p.side === "left");
       const mid = placed.find((p) => p.side === "center");
       const right = placed.find((p) => p.side === "right");
@@ -5478,8 +5480,48 @@ window.D21 = {
       drawBillboard(item.img, item.x, item.y, item.dw, item.dh, wy, item.leg, item.side);
       drawnFit[item.id] = { nw: item.nw, nh: item.nh, dw: item.dw, dh: item.dh, x: item.x, y: item.y, src: item.nw / item.nh, drawn: item.dw / item.dh };
       lastPosters.push({ x: item.x, y: item.y, dw: item.dw, dh: item.dh, id: item.id });
+      if (item.plate) drawPosterPlate(item, wy - 1 - crowdH - 4);
     });
     return lastPosters.length > 0;
+  }
+  // Placa de texto (fecha, hora y lugar) sobre la parte baja del cartel, justo
+  // encima del público, con el amarillo y la tinta de los anuncios.
+  function drawPosterPlate(item, bottom) {
+    const lines = item.plate;
+    const narrow = w < 1000;
+    let size = narrow ? 12 : 16;
+    const padX = narrow ? 6 : 9;
+    const maxW = Math.max(item.dw + 24, 120);
+    ctx.save();
+    const fit = () => {
+      ctx.font = `800 ${size}px ${TIGHT}`;
+      return Math.max.apply(null, lines.map((ln) => ctx.measureText(ln).width));
+    };
+    let tw = fit();
+    while (tw + padX * 2 > maxW && size > 9) { size -= 1; tw = fit(); }
+    const lh = Math.round(size * 1.22);
+    const pw = Math.ceil(tw + padX * 2);
+    const ph = lh * lines.length + (narrow ? 6 : 10);
+    const cx = item.x + item.dw / 2;
+    const px = Math.round(clamp(cx - pw / 2, 4, w - 4 - pw));
+    const py = Math.round(Math.max(item.y + 4, bottom - ph));
+    ctx.fillStyle = "rgba(8,14,22,0.35)";
+    roundRect(px + 2, py + 3, pw, ph, 7);
+    ctx.fill();
+    roundRect(px, py, pw, ph, 7);
+    ctx.fillStyle = BANNER_YELLOW;
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = BANNER_INK;
+    ctx.stroke();
+    ctx.fillStyle = BANNER_INK;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    lines.forEach((ln, i) => {
+      ctx.font = `${i === 0 ? 800 : 700} ${i === 0 ? size : Math.max(9, size - 1)}px ${TIGHT}`;
+      ctx.fillText(ln, px + pw / 2, py + (narrow ? 3 : 5) + lh * i + lh / 2);
+    });
+    ctx.restore();
   }
   function drawBillboard(img, x, y, dw, dh, wy, leg, side) {
     const nw = img.naturalWidth || img.width;
